@@ -73,6 +73,7 @@ describe("Techdle slash integration", () => {
     expect(reply).to.include("/guess word:<word>");
     expect(reply).to.include("/challenge player:<player>");
     expect(reply).to.include("/cleaderboard");
+    expect(reply).to.include("/stats");
     expect(client.techdleGames.get("alice").status).to.equal("playing");
   });
   it("normalizes guess case and whitespace", async () => {
@@ -247,6 +248,48 @@ describe("Techdle slash integration", () => {
     await send("guess", (await start()).answer);
     expect(await send("streak")).to.equal("🔥 Win streak: 2 (best 2)");
   });
+  it("shows /stats for a new player", async () => {
+    expect(await send("stats")).to.equal("📊 No finished games yet. Start one with /techdle.");
+  });
+  it("counts wins, losses and guess counts in /stats and saves them next to the games", async () => {
+    await send("guess", (await start()).answer);
+    const game = await start();
+    await send("guess", wrong(game));
+    await send("guess", game.answer);
+    const lost = await start();
+    for (let n = 0; n < 6; n++) await send("guess", wrong(lost, n));
+    const reply = await send("stats");
+    expect(reply).to.include("Played: 3 · Wins: 2 · Win rate: 67%");
+    expect(reply).to.include("🔥 Current streak: 0 · Best streak: 2");
+    const stats = createGameStore(path.join(dir, "techdle-stats.json"));
+    expect(stats.get("alice").distribution).to.deep.equal([1, 1, 0, 0, 0, 0]);
+  });
+  it("counts a skipped game as a loss in /stats", async () => {
+    const game = await start();
+    await send("guess", wrong(game));
+    await start();
+    expect(await send("stats")).to.include("Played: 1 · Wins: 0 · Win rate: 0%");
+  });
+  it("doesn't count a game in /stats until it's finished", async () => {
+    const game = await start();
+    await send("guess", wrong(game));
+    expect(await send("stats")).to.include("No finished games yet");
+  });
+  it("keeps /stats separate per server", async () => {
+    const game = await start();
+    await send("guess", game.answer);
+    expect(await send("stats", undefined, "alice", "s1")).to.include("No finished games yet");
+  });
+  it("still shows the win if saving stats fails", async () => {
+    const game = await start();
+    client.techdleStats = {
+      get: () => undefined,
+      set() { throw new Error("simulated disk failure"); },
+    };
+    const reply = await send("guess", game.answer);
+    expect(reply).to.include("You win!");
+    expect(reply).to.include("🔥 Win streak: 1 (best 1)");
+  });
   it("still shows the win if saving the streak fails", async () => {
     const game = await start();
     client.techdleStreaks = {
@@ -417,18 +460,19 @@ describe("Techdle challenge slash integration", () => {
 });
 
 describe("Techdle command registration", () => {
-  it("POSTs all eight commands with a required word option and no bulk deletion", async () => {
+  it("POSTs all nine commands with a required word option and no bulk deletion", async () => {
     const calls = [];
     await register({ TOKEN: "test", CLIENT_ID: "123", GUILD_ID: "456" }, token => {
       expect(token).to.equal("test");
       return { async post(route, options) { calls.push({ route, ...options }); } };
     });
-    expect(calls.map(c => c.body.name)).to.deep.equal(["techdle", "guess", "streak", "leaderboard", "challenge", "accept", "cguess", "cleaderboard"]);
+    expect(calls.map(c => c.body.name)).to.deep.equal(["techdle", "guess", "streak", "stats", "leaderboard", "challenge", "accept", "cguess", "cleaderboard"]);
     for (const c of calls) expect(c.route).to.equal("/applications/123/guilds/456/commands");
     expect(calls[1].body.options[0]).to.include({ name: "word", required: true, type: 3 });
     expect(calls[3].body.options).to.deep.equal([]);
-    expect(calls[4].body.options[0]).to.include({ name: "player", required: true, type: 6 });
-    expect(calls[6].body.options[0]).to.include({ name: "word", required: true, type: 3 });
+    expect(calls[4].body.options).to.deep.equal([]);
+    expect(calls[5].body.options[0]).to.include({ name: "player", required: true, type: 6 });
+    expect(calls[7].body.options[0]).to.include({ name: "word", required: true, type: 3 });
   });
   it("rejects missing configuration before making a request", async () => {
     let error;
