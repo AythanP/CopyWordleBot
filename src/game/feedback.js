@@ -19,7 +19,6 @@ export function scoreGuess(guess, answer) {
   const result = Array(guess.length).fill(LETTER.ABSENT);
   const remaining = {};
 
-  console.log(answer);
   for (let i = 0; i < guess.length; i++) {
     if (guess[i] === answer[i]) {
       result[i] = LETTER.CORRECT;
