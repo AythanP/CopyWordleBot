@@ -16,6 +16,9 @@ export function techdleCommands() {
       .setName("streak")
       .setDescription("Show your current and best Techdle win streak"),
     new SlashCommandBuilder()
+      .setName("stats")
+      .setDescription("Show your Techdle games played, win rate and guess distribution"),
+    new SlashCommandBuilder()
       .setName("leaderboard")
       .setDescription("Show the top Techdle players in this server by best win streak"),
     new SlashCommandBuilder()

@@ -6,8 +6,9 @@ import { formatFeedbackGrid } from "../game/feedback";
 import { recordResult, isAbandoned, formatStreak } from "../game/streak";
 import { createChallenge, acceptChallenge, submitChallengeGuess, challengeResult, RESULT} from "../game/challenge";
 import { streakKey, rankLeaderboard, formatLeaderboard } from "../game/leaderboard";
+import { recordGame, formatStats } from "../game/stats";
 
-const COMMANDS = ["techdle", "guess", "streak", "leaderboard", "challenge", "accept", "cguess", "cleaderboard"];
+const COMMANDS = ["techdle", "guess", "streak", "leaderboard", "challenge", "accept", "cguess", "cleaderboard", "stats"];
 // The other player needs to see these, so they aren't ephemeral.
 const PUBLIC_COMMANDS = ["challenge", "accept"];
 
@@ -20,6 +21,11 @@ function gameStorePath() {
 function streakStorePath() {
   return process.env.TECHDLE_STREAK_STORE ||
     path.join(path.dirname(gameStorePath()), "techdle-streaks.json");
+}
+
+function statsStorePath() {
+  return process.env.TECHDLE_STATS_STORE ||
+    path.join(path.dirname(gameStorePath()), "techdle-stats.json");
 }
 
 function challengeStorePath() {
@@ -39,6 +45,16 @@ function saveStreak(client, key, update) {
   } catch (error) {
     console.error("Techdle streak save failed:", error.message);
     return null;
+  }
+}
+
+// Saves a stats change. Like streaks, a failed save is logged but never
+// hides the game result.
+function saveStats(client, key, status, guessCount) {
+  try {
+    client.techdleStats.set(key, recordGame(client.techdleStats.get(key), status, guessCount));
+  } catch (error) {
+    console.error("Techdle stats save failed:", error.message);
   }
 }
 
@@ -134,6 +150,9 @@ export async function handleInteraction(interaction, client) {
     if (!client.techdleStreaks) {
       client.techdleStreaks = createGameStore(streakStorePath());
     }
+    if (!client.techdleStats) {
+      client.techdleStats = createGameStore(statsStorePath());
+    }
     if (!client.techdleChallenges) {
       client.techdleChallenges = createGameStore(challengeStorePath());
     }
@@ -146,6 +165,13 @@ export async function handleInteraction(interaction, client) {
     const streakId = streakKey(interaction.guildId, key);
     if (interaction.commandName === "streak") {
       await interaction.editReply({ content: formatStreak(client.techdleStreaks.get(streakId)) });
+      return;
+    }
+
+    if (interaction.commandName === "stats") {
+      await interaction.editReply({
+        content: formatStats(client.techdleStats.get(streakId), client.techdleStreaks.get(streakId)),
+      });
       return;
     }
 
@@ -180,14 +206,18 @@ export async function handleInteraction(interaction, client) {
     if (interaction.commandName === "cguess") return await handleChallengeGuess(interaction, client, key);
 
     if (interaction.commandName === "techdle") {
-      const abandoned = isAbandoned(client.techdleGames.get(key));
+      const previous = client.techdleGames.get(key);
+      const abandoned = isAbandoned(previous);
       startGame(key, client.techdleGames);
+      // A skipped game counts as a loss in /stats, same as it does for streaks.
+      if (abandoned) saveStats(client, streakId, STATUS.LOST, previous.guesses.length);
 
       const commandHelp = [
         "Available commands:",
         "`/techdle` — Start a fresh solo game.",
         "`/guess word:<word>` — Guess in your solo game.",
         "`/streak` — See your current and best solo win streak.",
+        "`/stats` — See your games played, win rate and guess distribution.",
         "`/leaderboard` — See the server's best solo streaks.",
         "`/cleaderboard` — See the server's head-to-head challenge wins.",
         "`/challenge player:<player>` — Invite someone to a challenge.",
@@ -231,6 +261,7 @@ export async function handleInteraction(interaction, client) {
     const streak = finished
       ? saveStreak(client, streakId, s => recordResult(s, result.game.status))
       : null;
+    if (finished) saveStats(client, streakId, result.game.status, result.game.guesses.length);
 
     const rows = formatFeedbackGrid(result.game.guesses);
     const count = result.game.guesses.length;

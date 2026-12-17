@@ -9,6 +9,7 @@ Techdle is a Discord bot game where players guess five-letter technology-related
 - `/techdle` starts a new game with a random word and six attempts. Starting another game replaces your current game.
 - `/guess word:<word>` submits a guess. The bot shows green, yellow, and black feedback. Invalid and repeated guesses do not use an attempt.
 - `/streak` shows your current and best solo win streak.
+- `/stats` shows your games played, wins, win rate, current and best streak, and how many guesses your wins took.
 - `/leaderboard` shows the top 10 players in the server by best solo win streak.
 
 ### Head-to-head play
